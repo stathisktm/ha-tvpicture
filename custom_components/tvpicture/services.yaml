@@ -20,6 +20,15 @@ set_mode:
             - sport
             - movie
             - smart
+    respect_override:
+      name: Respect external change
+      description: >-
+        If on, do nothing while an external Picture Mode change is in charge (a film/HDR stream,
+        an app or the remote changed it). Use this in automations. Off (default) = explicit choice:
+        always switches and ends any override.
+      default: false
+      selector:
+        boolean:
 
 refresh:
   name: Refresh TV picture mode
@@ -27,6 +36,15 @@ refresh:
     Reads back the TV's current Picture Mode without changing it, and updates this integration's
     sensor. A small confirmation flashes for a fraction of a second — call this only when an
     up-to-date value is actually needed, not on a timer.
+  target:
+    entity:
+      domain: media_player
+
+clear_override:
+  name: Clear external-change override
+  description: >-
+    Ends an active external-change override now, so automations using respect_override take over
+    again. It also ends on its own when the TV's app changes, the TV turns off, or after 4 hours.
   target:
     entity:
       domain: media_player

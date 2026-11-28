@@ -30,12 +30,20 @@
         "mode": {
           "name": "Mode",
           "description": "Which Picture Mode to switch to."
+        },
+        "respect_override": {
+          "name": "Respect external change",
+          "description": "If on, do nothing while an external Picture Mode change (film/HDR, app, remote) is in charge. Use this in automations."
         }
       }
     },
     "refresh": {
       "name": "Refresh TV picture mode",
       "description": "Forces an immediate read of the TV's current Picture Mode without changing it — useful right after Home Assistant restarts. Not needed otherwise: the sensor updates on its own, live, from the TV's own log, including changes made with the physical remote."
+    },
+    "clear_override": {
+      "name": "Clear external-change override",
+      "description": "Ends an active override now. It also ends on its own when the TV's app changes, the TV turns off, or after 4 hours."
     }
   },
   "entity": {
@@ -62,6 +70,11 @@
           "movie": "Movie",
           "smart": "Smart"
         }
+      }
+    },
+    "binary_sensor": {
+      "override": {
+        "name": "External picture mode change"
       }
     }
   }

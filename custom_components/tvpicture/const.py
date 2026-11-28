@@ -91,6 +91,21 @@ ANDROIDTV_ADBKEY_FILENAME = "androidtv_adbkey"
 # `timeout` instead), so this is specifically a streaming_shell()-over-sparse-output behavior, not
 # a logcat behavior — avoided entirely by always having non-stop (unfiltered) output to read.
 LOGCAT_COMMAND = "logcat"
-MODE_LOG_PATTERN = r"[Pp]ictureMode\s*=\s*([A-Z_]+)"
+MODE_LOG_PATTERN = r"[Pp]ictureMode\s*=\s*([A-Z0-9_]+)"   # digits too: HDR10 / DOLBY presets
 
 RECONNECT_DELAY_S = 15
+
+# --- External-change override (v0.4.0) ---------------------------------------------------------
+# A Picture Mode change this integration did NOT ask for (a film/HDR stream, an app, the physical
+# remote) starts an "override": set_mode calls made with respect_override=true are then skipped, so
+# an automation stops fighting content that keeps re-imposing its own mode. It ends on its own when
+# the TV's app changes, the TV turns off, or after OVERRIDE_MAX_S; or via the clear_override action.
+SERVICE_CLEAR_OVERRIDE = "clear_override"
+ATTR_RESPECT_OVERRIDE = "respect_override"
+# how long after our own SET the matching log line still counts as "ours"
+EXPECT_WINDOW_S = 20.0
+# the first mode line within this long after (re)connecting is only a baseline, never an override
+BASELINE_WINDOW_S = 30.0
+OVERRIDE_MAX_S = 4 * 3600
+# media_player states that end an override
+OVERRIDE_END_STATES = ("off", "standby", "unavailable")

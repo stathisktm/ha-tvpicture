@@ -18,12 +18,15 @@ from collections.abc import Callable
 import contextlib
 import logging
 import re
+import time
 
 from homeassistant.core import HomeAssistant
 
 from .const import (
     ANDROIDTV_ADBKEY_DIR,
     ANDROIDTV_ADBKEY_FILENAME,
+    BASELINE_WINDOW_S,
+    EXPECT_WINDOW_S,
     LOGCAT_COMMAND,
     MODE_BY_LOG_NAME,
     MODE_LOG_PATTERN,
@@ -69,9 +72,57 @@ class PictureModeStream:
         self._port = port
         self._adbkey_path = adbkey_path
         self.current_mode: str = MODE_UNKNOWN
+        self.raw_mode: str | None = None          # the TV's own log name, e.g. STUDIO / an HDR preset
         self.available: bool = False
         self._listeners: list[Callable[[], None]] = []
         self._task: asyncio.Task | None = None
+        # override state (see const.py "External-change override")
+        self.override_active: bool = False
+        self.override_since: float | None = None
+        self.override_reason: str | None = None    # raw mode name that started it
+        self.override_ended_by: str | None = None
+        self._expected_mode: str | None = None
+        self._expected_until: float = 0.0
+        self._baseline_until: float = 0.0
+
+    # --- override bookkeeping -------------------------------------------------------------------
+    def expect(self, mode: str) -> None:
+        """Called right before this integration itself sets [mode], so the log line it causes is
+        recognised as ours, not as an external change."""
+        self._expected_mode = mode
+        self._expected_until = time.monotonic() + EXPECT_WINDOW_S
+
+    def clear_override(self, reason: str) -> None:
+        if self.override_active:
+            _LOGGER.info("tvpicture: override ended (%s)", reason)
+            self.override_active = False
+            self.override_ended_by = reason
+            self._notify()
+
+    def _on_mode_line(self, raw: str) -> None:
+        """One "PictureMode = <RAW>" log line. Lines that repeat the current mode (opening the
+        Picture menu, our read-only refresh) change nothing."""
+        mode = MODE_BY_LOG_NAME.get(raw, MODE_UNKNOWN)
+        prev_raw, prev_mode = self.raw_mode, self.current_mode
+        if raw == prev_raw:
+            return
+        now = time.monotonic()
+        self.raw_mode = raw
+        self.current_mode = mode
+        in_baseline = now < self._baseline_until
+        self._baseline_until = 0.0
+
+        if self._expected_mode is not None and now < self._expected_until and mode == self._expected_mode:
+            self._expected_mode = None                      # the change we just asked for
+        elif prev_raw is None and (in_baseline or mode == prev_mode):
+            pass  # first line since start/reconnect: only learns the current state (we can't know who set it)
+        else:
+            _LOGGER.info("tvpicture: external Picture Mode change %s -> %s (%s): override", prev_mode, mode, raw)
+            self.override_active = True
+            self.override_since = time.time()
+            self.override_reason = raw
+            self.override_ended_by = None
+        self._notify()
 
     def add_listener(self, callback: Callable[[], None]) -> Callable[[], None]:
         self._listeners.append(callback)
@@ -117,6 +168,8 @@ class PictureModeStream:
                 await device.connect(rsa_keys=rsa_keys, auth_timeout_s=10.0)
                 _LOGGER.debug("tvpicture: connected to %s:%s for logcat streaming", self._host, self._port)
                 self.available = True
+                self.raw_mode = None   # unknown again until the TV logs a line on this connection
+                self._baseline_until = time.monotonic() + BASELINE_WINDOW_S
                 self._notify()
                 async for chunk in device.streaming_shell(
                     LOGCAT_COMMAND, transport_timeout_s=_READ_TIMEOUT_S, read_timeout_s=_READ_TIMEOUT_S,
@@ -126,10 +179,7 @@ class PictureModeStream:
                         line, buffer = buffer.split("\n", 1)
                         match = _MODE_RE.search(line)
                         if match:
-                            mode = MODE_BY_LOG_NAME.get(match.group(1), MODE_UNKNOWN)
-                            if mode != self.current_mode:
-                                self.current_mode = mode
-                                self._notify()
+                            self._on_mode_line(match.group(1))
             except asyncio.CancelledError:
                 raise
             except (AdbCommandFailureException, TcpTimeoutException, OSError, EOFError) as err:

@@ -53,6 +53,12 @@ class TvPictureModeSensor(SensorEntity, RestoreEntity):
     def native_value(self) -> str:
         return self._stream.current_mode
 
+    @property
+    def extra_state_attributes(self) -> dict:
+        # raw_mode = the TV's own preset name, useful when content forces one this integration
+        # doesn't map (shown as "unknown"), e.g. an HDR / Dolby Vision preset
+        return {"raw_mode": self._stream.raw_mode, "override": self._stream.override_active}
+
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         # Only seeds the shared stream state, and only if nothing live has reported a mode yet —
